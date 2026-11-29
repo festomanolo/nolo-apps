@@ -192,32 +192,207 @@ data_candidates() {
 }
 
 library_matches() {
-    find "$HOME/Library" -maxdepth 3 -iname "*antigravity*" 2>/dev/null
+    # Globs are far faster than a deep find over all of ~/Library and cover the
+    # directories that actually hold Antigravity app state.
+    local p
+    for p in \
+        "$HOME/Library/Application Support"/*antigravity* \
+        "$HOME/Library/Application Support"/*/*antigravity* \
+        "$HOME/Library/Application Support/com.apple.sharedfilelist"/*/*antigravity* \
+        "$HOME/Library/Caches"/*antigravity* \
+        "$HOME/Library/Caches"/*/*antigravity* \
+        "$HOME/Library/Preferences"/*antigravity* \
+        "$HOME/Library/Preferences/ByHost"/*antigravity* \
+        "$HOME/Library/Logs"/*antigravity* \
+        "$HOME/Library/Logs"/*/*antigravity* \
+        "$HOME/Library/Saved Application State"/*antigravity* \
+        "$HOME/Library/WebKit"/*antigravity* \
+        "$HOME/Library/WebKit"/*/*antigravity* \
+        "$HOME/Library/HTTPStorages"/*antigravity* \
+        "$HOME/Library/Cookies"/*antigravity* \
+        "$HOME/Library/LaunchAgents"/*antigravity* \
+        "$HOME/Library/Containers"/*antigravity* \
+        "$HOME/Library/Group Containers"/*antigravity*; do
+        [ -e "$p" ] && printf '%s\n' "$p"
+    done
 }
 
-zshrc_hits() {
-    [ -f "$HOME/.zshrc" ] && grep -Eq "$ZSH_PATTERN" "$HOME/.zshrc"
+shell_files() {
+    printf '%s\n' "${SHELL_FILES[@]}"
+}
+
+shell_line_matches() {
+    local line=$1
+    [[ "$line" =~ ^[[:space:]]*#[[:space:]]*Added[[:space:]]+by[[:space:]]+Antigravity ]] && return 0
+    [[ "$line" =~ ^[[:space:]]*alias[[:space:]]+agy= ]] && return 0
+    [[ "$line" == *".gemini/bin"* ]] && return 0
+    [[ "$line" =~ ^[[:space:]]*export[[:space:]]+PATH=.*(antigravity|/agy) ]] && return 0
+    return 1
+}
+
+shell_needs_clean() {
+    local f=$1 line
+    [ -f "$f" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        shell_line_matches "$line" && return 0
+    done < "$f"
+    return 1
+}
+
+shell_scan_lines() {
+    local f=$1 line n=0
+    [ -f "$f" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        n=$((n + 1))
+        shell_line_matches "$line" && printf '%d:%s\n' "$n" "$line"
+    done < "$f"
+}
+
+shell_any() {
+    local f
+    for f in "${SHELL_FILES[@]}"; do
+        shell_needs_clean "$f" && return 0
+    done
+    return 1
+}
+
+# Keychain lookups are cached for the life of the process: the menu redraws on
+# every keypress, and repeated `security` calls are one of the biggest delays.
+KC_CACHE=""
+KC_CACHE_LOADED=0
+
+keychain_invalidate() {
+    KC_CACHE=""
+    KC_CACHE_LOADED=0
+}
+
+# One dump-keychain + awk call replaces three find-generic-password forks and
+# avoids a slow per-line Bash parse of the dump.
+keychain_load() {
+    [ "$KC_CACHE_LOADED" -eq 1 ] && return 0
+    KC_CACHE=$(security dump-keychain 2>/dev/null | awk '
+        /^class: / {
+            if (svc == "gemini" && acct == "antigravity") print svc "|" acct
+            else if (svc == "Antigravity Safe Storage" || svc == "Antigravity IDE Safe Storage") print svc "|"
+            svc = ""; acct = ""; next
+        }
+        /"svce"<blob>=/ {
+            line = $0
+            sub(/.*"svce"<blob>=/, "", line)
+            gsub(/^"|"$/, "", line)
+            svc = line
+            next
+        }
+        /"acct"<blob>=/ {
+            line = $0
+            sub(/.*"acct"<blob>=/, "", line)
+            gsub(/^"|"$/, "", line)
+            acct = line
+            next
+        }
+        END {
+            if (svc == "gemini" && acct == "antigravity") print svc "|" acct
+            else if (svc == "Antigravity Safe Storage" || svc == "Antigravity IDE Safe Storage") print svc "|"
+        }
+    ')
+    [ -n "$KC_CACHE" ] && KC_CACHE="${KC_CACHE}"$'\n'
+    KC_CACHE_LOADED=1
+}
+
+keychain_exists() {
+    keychain_load
+    local svc=$1 acct=$2
+    case $'\n'"$KC_CACHE" in
+        *$'\n'"$svc|$acct"$'\n'*) return 0 ;;
+    esac
+    [ -z "$acct" ] && return 1
+    case $'\n'"$KC_CACHE" in
+        *$'\n'"$svc|"$'\n'*) return 0 ;;
+    esac
+    return 1
+}
+
+keychain_any() {
+    keychain_load
+    [ -n "$KC_CACHE" ]
+}
+
+# Add an existing, absolute path once.
+add_found_item() {
+    local p=$1 existing
+    [ -n "$p" ] || return 0
+    case "$p" in /*) ;; *) return 0 ;; esac
+    [ -e "$p" ] || [ -L "$p" ] || return 0
+    for existing in "${FOUND_ITEMS[@]}"; do
+        [ "$existing" = "$p" ] && return 0
+    done
+    FOUND_ITEMS+=("$p")
+}
+
+# Populate FOUND_ITEMS with every existing residual path.
+collect_found_items() {
+    FOUND_ITEMS=()
+    local p
+    while IFS= read -r p; do
+        add_found_item "$p"
+    done < <(
+        app_candidates
+        binary_candidates
+        data_candidates
+        library_matches
+    )
 }
 
 # Every existing residual path, one per line.
 found_items() {
-    {
-        ide_path
-        bin_targets
-        dotfile_targets
-        library_matches
-    } | while IFS= read -r p; do
-        [ -n "$p" ] && [ -e "$p" ] && echo "$p"
-    done | sort -u
+    collect_found_items
+    local p
+    for p in "${FOUND_ITEMS[@]}"; do
+        printf '%s\n' "$p"
+    done
 }
 
 kind_of() {
     case "$1" in
         /Applications/*|"$HOME"/Applications/*) echo "APP" ;;
-        */.local/bin/*)                         echo "BINARY" ;;
+        */.gitnolo/shims/*)                     echo "SHIM" ;;
+        */.local/bin/*|*/.gemini/bin/*)         echo "BINARY" ;;
         "$HOME"/Library/*)                      echo "LIBRARY" ;;
-        *)                                      echo "DOTFILE" ;;
+        "$HOME"/.gemini/config/projects/*|"$HOME"/.gemini/projects.json.*) echo "CONFIG" ;;
+        *)                                      echo "DATA" ;;
     esac
+}
+
+size_of() {
+    local s
+    s=$(du -sh "$1" 2>/dev/null)
+    s=${s%%$'\t'*}
+    printf '%s' "${s:--}"
+}
+
+# One du call for all paths instead of one fork per path.
+ITEM_SIZES=()
+collect_item_sizes() {
+    ITEM_SIZES=()
+    [ ${#FOUND_ITEMS[@]} -eq 0 ] && return 0
+    local s p
+    while IFS=$'\t' read -r s p; do
+        ITEM_SIZES+=("$s")
+    done < <(du -sh "${FOUND_ITEMS[@]}" 2>/dev/null)
+}
+
+count_residuals() {
+    collect_found_items
+    local n=${#FOUND_ITEMS[@]} f entry svc acct
+    for f in "${SHELL_FILES[@]}"; do
+        shell_needs_clean "$f" && n=$((n + 1))
+    done
+    keychain_load
+    for entry in "${KC_SERVICES[@]}"; do
+        svc=${entry%%|*}; acct=${entry#*|}
+        keychain_exists "$svc" "$acct" && n=$((n + 1))
+    done
+    RESIDUAL_COUNT=$n
 }
 
 # ------------------------------------------------------------------------------
