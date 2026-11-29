@@ -46,8 +46,9 @@ CYAN="\033[38;5;51m"; PURPLE="\033[38;5;141m"; GREEN="\033[38;5;48m"
 RED="\033[38;5;196m"; YELLOW="\033[38;5;220m"; GRAY="\033[38;5;242m"
 WHITE="\033[38;5;255m"; BG_SELECT="\033[48;5;236m"
 
-hide_cursor() { printf "\033[?25l"; }
-show_cursor() { printf "\033[?25h"; }
+CURSOR_HIDDEN=0
+hide_cursor() { printf "\033[?25l"; CURSOR_HIDDEN=1; }
+show_cursor() { [ "$CURSOR_HIDDEN" -eq 1 ] && printf "\033[?25h"; CURSOR_HIDDEN=0; }
 trap 'show_cursor; echo; exit 130' INT TERM
 trap 'show_cursor' EXIT
 
@@ -92,32 +93,102 @@ progress_bar() {
     return 0
 }
 
+new_uuid() {
+    if command -v uuidgen >/dev/null 2>&1; then
+        uuidgen | tr '[:upper:]' '[:lower:]'
+    else
+        python3 -c 'import uuid; print(uuid.uuid4())'
+    fi
+}
+
+write_text() {
+    local path=$1 content=$2
+    if [ "$DRY_RUN" -eq 1 ]; then
+        printf "  ${DIM}[dry-run] write %s -> %s${RESET}\n" "$content" "$path"
+        return 0
+    fi
+    mkdir -p "$(dirname "$path")"
+    printf '%s\n' "$content" > "$path"
+}
+
+remove_file() {
+    local path=$1
+    [ -e "$path" ] || [ -L "$path" ] || return 0
+    run rm -f "$path"
+}
+
 # ------------------------------------------------------------------------------
 # Detection
 # ------------------------------------------------------------------------------
 cli_path() {
-    if [ -x "$HOME/.local/bin/agy" ]; then
-        echo "$HOME/.local/bin/agy"
-    else
-        command -v agy 2>/dev/null
-    fi
+    local p
+    p=$(command -v agy 2>/dev/null || true)
+    if [ -n "$p" ]; then printf '%s\n' "$p"; return 0; fi
+    for p in "$HOME/.local/bin/agy" "$HOME/.gemini/bin/agy"; do
+        if [ -x "$p" ]; then printf '%s\n' "$p"; return 0; fi
+    done
+    return 1
 }
 
 ide_path() {
     local p
-    for p in "/Applications/$IDE_APP" "/Applications/Antigravity.app" "$HOME/Applications/$IDE_APP"; do
+    for p in "/Applications/$IDE_APP" "/Applications/Antigravity.app" \
+             "$HOME/Applications/$IDE_APP" "$HOME/Applications/Antigravity.app"; do
         if [ -d "$p" ]; then echo "$p"; return 0; fi
     done
     return 1
 }
 
-bin_targets() {
-    printf '%s\n' "$HOME/.local/bin/agy" "$HOME/.local/bin/agy-ide" "$HOME/.local/bin/antigravity-ide"
+app_candidates() {
+    printf '%s\n' \
+        "/Applications/$IDE_APP" \
+        "/Applications/Antigravity.app" \
+        "$HOME/Applications/$IDE_APP" \
+        "$HOME/Applications/Antigravity.app"
 }
 
-dotfile_targets() {
-    printf '%s\n' "$HOME/.antigravity" "$HOME/.antigravity-ide" "$HOME/.antigravity_tools" \
-        "$HOME/.gemini/antigravity-cli" "$HOME/.gemini/antigravity"
+binary_candidates() {
+    printf '%s\n' \
+        "$HOME/.local/bin/agy" \
+        "$HOME/.local/bin/antigravity" \
+        "$HOME/.local/bin/agy-ide" \
+        "$HOME/.local/bin/antigravity-ide" \
+        "$HOME/.gitnolo/shims/agy" \
+        "/usr/local/bin/agy" \
+        "/usr/local/bin/antigravity" \
+        "/opt/homebrew/bin/agy" \
+        "/opt/homebrew/bin/antigravity"
+    local c
+    for c in agy antigravity agy-ide antigravity-ide; do
+        command -v "$c" 2>/dev/null || true
+    done
+}
+
+data_candidates() {
+    printf '%s\n' \
+        "$CLI_DIR" \
+        "$IDE_DIR" \
+        "$GEMINI_DIR/antigravity" \
+        "$GEMINI_DIR/bin" \
+        "$GEMINI_DIR/logs/install.log" \
+        "$GEMINI_DIR/config/projects/default-cli-project.json" \
+        "$HOME/.cache/antigravity" \
+        "$HOME/.antigravity" \
+        "$HOME/.antigravity-ide" \
+        "$HOME/.antigravity_tools" \
+        "$HOME/.config/antigravity" \
+        "$HOME/.local/share/antigravity" \
+        "$APP_SUPPORT" \
+        "$HOME/Library/Application Support/com.google.antigravity-ide.sfl4"
+    local p
+    for p in \
+        "$HOME"/.antigravity* \
+        "$HOME/.cache"/*antigravity* \
+        "$HOME/.config"/*antigravity* \
+        "$HOME/.local/share"/*antigravity* \
+        "$GEMINI_DIR"/projects.json.*.tmp; do
+        [ -e "$p" ] && printf '%s\n' "$p"
+    done
 }
 
 library_matches() {
