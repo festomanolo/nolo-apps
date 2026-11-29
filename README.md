@@ -115,6 +115,12 @@ export PATH="$HOME/.local/bin:$PATH"
 Examples:
 
 ```bash
+# Rotate Antigravity's local identity and sign out
+./nolo-apps --reset-machine-id
+
+# Rotate identity, then reinstall CLI + IDE
+./nolo-apps --fresh -y
+
 # Preview a full removal before doing it
 ./nolo-apps --dry-run --uninstall
 
@@ -125,32 +131,63 @@ Examples:
 ./nolo-apps --install-ide -y
 ```
 
+## What `--reset-machine-id` changes
+
+The reset is Antigravity-specific. It does not read or write Cursor's `storage.json`, `state.vscdb`, or `machineId`.
+
+| Item | Action |
+| --- | --- |
+| `~/.gemini/antigravity-cli/installation_id` | Replaced with a new UUID |
+| `~/.gemini/antigravity-cli/jetski_state.pbtxt` | `installation_uuid` rotated; cached `post_onboarding` block removed |
+| `~/.gemini/antigravity-ide/installation_id` | Replaced with a new UUID |
+| `~/.gemini/antigravity-cli/cache/onboarding.json` | Removed so onboarding runs again |
+| `~/.gemini/antigravity-cli/cache/default_project_id.txt` | Removed |
+| `~/.gemini/config/projects/default-cli-project.json` | Removed so a fresh default project is created |
+| `~/.gemini/antigravity-cli/antigravity-oauth-token` | Removed if present |
+| Keychain `gemini` / `antigravity` | Deleted |
+| `~/Library/Application Support/antigravity/credential-user-scope` | Removed |
+| Any Antigravity `.updaterId` | Rotated |
+
+Safe Storage keychain items (`Antigravity Safe Storage`, `Antigravity IDE Safe Storage`) are left intact by reset; Deep Uninstall removes them.
+
+After reset, sign in again with the account you want to use. This rotates local identity only. Quotas and rate limits can also be enforced server-side, by account, or by the content of your prompts and rules, so a local reset is not a guaranteed way around every limit.
+
 ## What gets removed
 
 `--uninstall` shows this list before it does anything:
 
 | Type | Paths |
 | --- | --- |
-| `APP` | `/Applications/Antigravity IDE.app`, `/Applications/Antigravity.app`, `~/Applications/Antigravity IDE.app` |
-| `BINARY` | `~/.local/bin/agy`, `~/.local/bin/agy-ide`, `~/.local/bin/antigravity-ide` |
-| `DOTFILE` | `~/.antigravity`, `~/.antigravity-ide`, `~/.antigravity_tools`, `~/.gemini/antigravity`, `~/.gemini/antigravity-cli` |
-| `LIBRARY` | Any `*antigravity*` entry within three levels of `~/Library` |
-| `ZSHRC` | Lines in `~/.zshrc` that set `PATH` or an `agy` alias and mention Antigravity or `agy` |
+| `APP` | `/Applications/Antigravity IDE.app`, `/Applications/Antigravity.app`, `~/Applications/Antigravity IDE.app`, `~/Applications/Antigravity.app` |
+| `BINARY` | `~/.local/bin/agy`, `~/.local/bin/antigravity`, `~/.local/bin/agy-ide`, `~/.local/bin/antigravity-ide`, `/usr/local/bin/agy`, `/opt/homebrew/bin/agy`, and any other `agy`/`antigravity` found on `PATH` |
+| `SHIM` | `~/.gitnolo/shims/agy` |
+| `DATA` | `~/.gemini/antigravity-cli`, `~/.gemini/antigravity-ide`, `~/.gemini/antigravity`, `~/.gemini/bin`, `~/.gemini/logs/install.log`, `~/.cache/antigravity`, `~/.antigravity*`, `~/.config/antigravity`, `~/.local/share/antigravity` |
+| `CONFIG` | `~/.gemini/config/projects/default-cli-project.json`, `~/.gemini/projects.json.*.tmp` |
+| `LIBRARY` | Any `*antigravity*` entry within five levels of `~/Library`, including `~/Library/Application Support/antigravity` and recent-document entries |
+| `IDENTITY` | Installation IDs, onboarding cache, default project binding, OAuth token, `credential-user-scope` |
+| `SHELL` | `# Added by Antigravity*` blocks and their paired `export PATH=` line, `alias agy=...` lines, and `.gemini/bin` lines in `~/.zshrc`, `~/.zprofile`, `~/.profile`, `~/.bashrc`, `~/.bash_profile` |
+| `KEYCHAIN` | `gemini / antigravity`, `Antigravity Safe Storage`, `Antigravity IDE Safe Storage` |
 
-Before editing `~/.zshrc`, the script copies it to `~/.zshrc.nolo-bak`.
+The shared `~/.gemini/config` directory is preserved: skills, plugins, MCP config, and other projects stay. Only Antigravity's default project file and stale `projects.json.*.tmp` files are removed.
+
+Generic `~/.local/bin` PATH lines are intentionally kept because other tools use them. They do not make `agy` resolve once the binary and shim are gone.
+
+Before editing a shell file, the script copies it to `<file>.nolo-bak` (or `<file>.nolo-bak.YYYYMMDD_HHMMSS` if a backup already exists).
 
 ## Safety model
 
 1. **Preview first.** Scan and dry-run show what would change without changing it.
-2. **Confirm before delete.** Uninstall lists every target and waits for `y`.
-3. **Narrow matches.** Shell-config edits are limited to Antigravity PATH and alias lines. Process kills match the exact app bundle path or the `agy` binary name.
-4. **Backups.** `~/.zshrc` is copied to `~/.zshrc.nolo-bak` before any edit.
-5. **Verified installers.** The CLI installer is downloaded to a temp file before it runs, so a failed download never executes partial code. The IDE image must contain `Antigravity IDE.app`, or the install stops.
-6. **Clean failures.** Temp directories and mounted disk images are removed on error.
+2. **Confirm before delete.** Uninstall and reset list every target and wait for `y`.
+3. **Narrow matches.** Shell edits are limited to Antigravity marker blocks, `agy` aliases, `.gemini/bin` lines, and Antigravity PATH entries. Process kills match the exact app bundle path or the `agy`/`antigravity` binary names.
+4. **Backups.** Shell files are copied to `.nolo-bak` before any edit.
+5. **Exact keychain targets.** The script deletes only the listed Antigravity services and the `gemini / antigravity` account. It does not use a broad `gemini` match.
+6. **Verified installers.** The CLI installer is downloaded to a temp file before it runs, so a failed download never executes partial code. The IDE image must contain `Antigravity IDE.app`, or the install stops.
+7. **Clean failures.** Temp directories and mounted disk images are removed on error.
 
 ## How it works
 
-- **Detection** uses `[ -d ]`, `[ -x ]`, and `command -v`. Nothing is cached.
+- **Detection** uses `[ -d ]`, `[ -x ]`, `command -v`, `find`, and `security`. Nothing is cached.
+- **Reset** generates fresh UUIDs with `uuidgen`, rewrites the identity files, removes cached onboarding/project/auth state, and deletes the `gemini / antigravity` keychain item.
 - **IDE install** downloads the DMG to a temp directory, mounts it read-only at a temp mount point, copies the app to `/Applications`, clears `com.apple.quarantine` so Gatekeeper does not block launch, then detaches the image.
 - **Uninstall** stops the app by bundle path, removes the list from the scan, and cleans `~/.zshrc`. It re-scans at the end and reports anything left.
 
