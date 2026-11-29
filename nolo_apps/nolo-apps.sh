@@ -910,18 +910,64 @@ scan_residuals() {
             "$(kind_of "$p")" "$p" "${ITEM_SIZES[$i]:--}"
         i=$((i + 1))
         found=$((found + 1))
-    done < <(found_items)
+    done
 
-    if zshrc_hits; then
-        printf "  ${YELLOW}%-8s${RESET} Antigravity/agy PATH or alias lines in ~/.zshrc\n" "ZSHRC"
-        found=$((found + 1))
+    section "Identity and quota state"
+    show_identity
+    if [ ! -f "$CLI_DIR/installation_id" ] && [ ! -f "$IDE_DIR/installation_id" ] && [ ! -f "$CREDENTIAL_SCOPE" ]; then
+        ok "No Antigravity identity files found."
     fi
 
-    if [ "$found" -eq 0 ]; then
-        ok "Your Mac is clean. No Antigravity files or residuals found."
+    section "Shell startup files"
+    local shell_found=0
+    for f in "${SHELL_FILES[@]}"; do
+        if shell_needs_clean "$f"; then
+            shell_found=1
+            printf "  ${YELLOW}%-9s${RESET} %s\n" "SHELL" "$f"
+            shell_scan_lines "$f" | while IFS= read -r line; do
+                printf "              ${DIM}%s${RESET}\n" "$line"
+            done
+            found=$((found + 1))
+        fi
+    done
+    [ "$shell_found" -eq 0 ] && ok "No Antigravity shell blocks found."
+
+    section "Keychain items"
+    local kc_found=0
+    for entry in "${KC_SERVICES[@]}"; do
+        svc=${entry%%|*}; acct=${entry#*|}
+        if keychain_exists "$svc" "$acct"; then
+            kc_found=1
+            if [ -n "$acct" ]; then
+                printf "  ${YELLOW}%-9s${RESET} %s / %s\n" "KEYCHAIN" "$svc" "$acct"
+            else
+                printf "  ${YELLOW}%-9s${RESET} %s\n" "KEYCHAIN" "$svc"
+            fi
+            found=$((found + 1))
+        fi
+    done
+    [ "$kc_found" -eq 0 ] && ok "No Antigravity keychain items found."
+
+    section "PATH resolution"
+    cp=$(command -v agy 2>/dev/null || true)
+    if [ -n "$cp" ]; then
+        printf "  ${YELLOW}%-9s${RESET} agy -> %s\n" "PATH" "$cp"
     else
-        echo
+        printf "  ${GREEN}%-9s${RESET} agy -> not found\n" "PATH"
+    fi
+    cp=$(command -v antigravity 2>/dev/null || true)
+    if [ -n "$cp" ]; then
+        printf "  ${YELLOW}%-9s${RESET} antigravity -> %s\n" "PATH" "$cp"
+    else
+        printf "  ${GREEN}%-9s${RESET} antigravity -> not found\n" "PATH"
+    fi
+
+    echo
+    if [ "$found" -eq 0 ]; then
+        ok "Your Mac is clean. No Antigravity files, identity or residuals found."
+    else
         log "${DIM}$found item(s) found. Use 'Deep Uninstall' to remove them.${RESET}"
+        log "${DIM}Use 'Reset Machine ID' to rotate identity without uninstalling.${RESET}"
     fi
 }
 
