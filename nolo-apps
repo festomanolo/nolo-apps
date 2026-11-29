@@ -1,20 +1,44 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# nolo-apps — macOS Antigravity install / uninstall / residual manager
+# nolo-apps — macOS Antigravity install / identity reset / uninstall manager
 # ==============================================================================
 # Interactive TUI by default. Scriptable via flags (see --help).
 # Destructive steps are listed and confirmed first; --dry-run prints every
 # command without executing it.
+#
+# Identity reset rotates Antigravity's own installation IDs, onboarding cache,
+# default project binding, OAuth token and keychain credential. It does NOT
+# touch Cursor or any other app.
 # ==============================================================================
 
-VERSION="2.0.0"
+VERSION="2.1.0"
 DMG_URL="https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/2.5.5-4923483625488384/darwin-x64/Antigravity%20IDE.dmg"
 CLI_URL="https://antigravity.google/cli/install.sh"
 IDE_APP="Antigravity IDE.app"
-ZSH_PATTERN='^[[:space:]]*(export[[:space:]]+PATH=|alias[[:space:]]+agy=).*(antigravity|agy)'
+
+# Antigravity identity / data locations (macOS)
+CLI_DIR="$HOME/.gemini/antigravity-cli"
+IDE_DIR="$HOME/.gemini/antigravity-ide"
+GEMINI_DIR="$HOME/.gemini"
+APP_SUPPORT="$HOME/Library/Application Support/antigravity"
+CREDENTIAL_SCOPE="$APP_SUPPORT/credential-user-scope"
+
+SHELL_FILES=(
+    "$HOME/.zshrc"
+    "$HOME/.zprofile"
+    "$HOME/.profile"
+    "$HOME/.bashrc"
+    "$HOME/.bash_profile"
+)
+KC_SERVICES=(
+    "gemini|antigravity"
+    "Antigravity Safe Storage|"
+    "Antigravity IDE Safe Storage|"
+)
 
 DRY_RUN=0
 ASSUME_YES=0
+RESIDUAL_COUNT=""   # cached for menu redraws; cleared after actions
 
 # ANSI styling
 BOLD="\033[1m"; DIM="\033[2m"; RESET="\033[0m"
