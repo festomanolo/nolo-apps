@@ -46,8 +46,9 @@ CYAN="\033[38;5;51m"; PURPLE="\033[38;5;141m"; GREEN="\033[38;5;48m"
 RED="\033[38;5;196m"; YELLOW="\033[38;5;220m"; GRAY="\033[38;5;242m"
 WHITE="\033[38;5;255m"; BG_SELECT="\033[48;5;236m"
 
-hide_cursor() { printf "\033[?25l"; }
-show_cursor() { printf "\033[?25h"; }
+CURSOR_HIDDEN=0
+hide_cursor() { printf "\033[?25l"; CURSOR_HIDDEN=1; }
+show_cursor() { [ "$CURSOR_HIDDEN" -eq 1 ] && printf "\033[?25h"; CURSOR_HIDDEN=0; }
 trap 'show_cursor; echo; exit 130' INT TERM
 trap 'show_cursor' EXIT
 
@@ -55,10 +56,10 @@ trap 'show_cursor' EXIT
 # Output helpers
 # ------------------------------------------------------------------------------
 log()     { printf "  %b\n" "$*"; }
-ok()      { printf "  ${GREEN}✔ %s${RESET}\n" "$*"; }
-warn()    { printf "  ${YELLOW}⚠ %s${RESET}\n" "$*"; }
-err()     { printf "  ${RED}✖ %s${RESET}\n" "$*" >&2; }
-section() { printf "\n  ${CYAN}${BOLD}➜ %s${RESET}\n\n" "$*"; }
+ok()      { printf "  ${GREEN}+ %s${RESET}\n" "$*"; }
+warn()    { printf "  ${YELLOW}! %s${RESET}\n" "$*"; }
+err()     { printf "  ${RED}x %s${RESET}\n" "$*" >&2; }
+section() { printf "\n  ${CYAN}${BOLD}>> %s${RESET}\n\n" "$*"; }
 
 # Run a command, or only print it in dry-run mode.
 run() {
@@ -84,28 +85,55 @@ progress_bar() {
     local filled=$(( current * width / total ))
     local empty=$(( width - filled ))
     local bar="" i
-    for ((i = 0; i < filled; i++)); do bar+="█"; done
-    for ((i = 0; i < empty; i++)); do bar+="░"; done
+    for ((i = 0; i < filled; i++)); do bar+="#"; done
+    for ((i = 0; i < empty; i++)); do bar+="-"; done
     printf "\r  ${PURPLE}[${CYAN}%s${PURPLE}]${RESET} ${BOLD}%3d%%${RESET} %-44s" \
         "$bar" $(( current * 100 / total )) "$label"
     [ "$current" -eq "$total" ] && echo
     return 0
 }
 
+new_uuid() {
+    if command -v uuidgen >/dev/null 2>&1; then
+        uuidgen | tr '[:upper:]' '[:lower:]'
+    else
+        python3 -c 'import uuid; print(uuid.uuid4())'
+    fi
+}
+
+write_text() {
+    local path=$1 content=$2
+    if [ "$DRY_RUN" -eq 1 ]; then
+        printf "  ${DIM}[dry-run] write %s -> %s${RESET}\n" "$content" "$path"
+        return 0
+    fi
+    mkdir -p "$(dirname "$path")"
+    printf '%s\n' "$content" > "$path"
+}
+
+remove_file() {
+    local path=$1
+    [ -e "$path" ] || [ -L "$path" ] || return 0
+    run rm -f "$path"
+}
+
 # ------------------------------------------------------------------------------
 # Detection
 # ------------------------------------------------------------------------------
 cli_path() {
-    if [ -x "$HOME/.local/bin/agy" ]; then
-        echo "$HOME/.local/bin/agy"
-    else
-        command -v agy 2>/dev/null
-    fi
+    local p
+    p=$(command -v agy 2>/dev/null || true)
+    if [ -n "$p" ]; then printf '%s\n' "$p"; return 0; fi
+    for p in "$HOME/.local/bin/agy" "$HOME/.gemini/bin/agy"; do
+        if [ -x "$p" ]; then printf '%s\n' "$p"; return 0; fi
+    done
+    return 1
 }
 
 ide_path() {
     local p
-    for p in "/Applications/$IDE_APP" "/Applications/Antigravity.app" "$HOME/Applications/$IDE_APP"; do
+    for p in "/Applications/$IDE_APP" "/Applications/Antigravity.app" \
+             "$HOME/Applications/$IDE_APP" "$HOME/Applications/Antigravity.app"; do
         if [ -d "$p" ]; then echo "$p"; return 0; fi
     done
     return 1
