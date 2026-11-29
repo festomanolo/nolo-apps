@@ -1,6 +1,6 @@
 # nolo-apps
 
-**A keyboard-driven macOS terminal manager for installing, removing, and auditing Antigravity IDE and CLI.**
+**A keyboard-driven macOS terminal manager for installing, resetting, removing, and auditing Antigravity IDE and CLI.**
 
 Zero dependencies. One Bash file. Live status, dry-run mode, confirmed deletes, and scriptable flags.
 
@@ -12,18 +12,21 @@ Zero dependencies. One Bash file. Live status, dry-run mode, confirmed deletes, 
 
 ## Why
 
-Installing and fully removing a macOS app plus its CLI usually means hunting through `/Applications`, `~/Library`, hidden dotfiles, and `~/.zshrc`. `nolo-apps` does that search for you, shows exactly what it found, and removes only what you confirm.
+Installing and fully removing a macOS app plus its CLI usually means hunting through `/Applications`, `~/Library`, hidden dotfiles, `~/.zshrc`, and the login keychain. Antigravity adds another layer: installation IDs, onboarding caches, a default project binding, an OAuth token, and a credential scope that can keep an old account or usage state alive after a reinstall.
+
+`nolo-apps` finds those pieces, shows exactly what it found, and removes or rotates only what you confirm.
 
 ## Features
 
-- **Interactive TUI.** Arrow keys, number keys `1`–`6`, or `q` to quit.
+- **Interactive TUI.** Arrow keys, number keys `1`–`7`, or `q` to quit.
 - **Live status header.** Shows CPU architecture, where the CLI and IDE are installed, and how many residual items remain.
 - **Install** the Antigravity CLI, the Intel IDE, or both, with a progress bar.
-- **Deep uninstall.** Removes the app, CLI binaries, dotfiles, `~/Library` leftovers, and Antigravity PATH/alias lines in `~/.zshrc`.
-- **Read-only scan.** Lists every residual path with its type and size. Changes nothing.
+- **Reset Antigravity machine ID.** Rotates the CLI/IDE installation IDs, the `jetski_state` installation UUID, onboarding state, default project binding, OAuth token, and the `gemini / antigravity` keychain credential. It does **not** touch Cursor.
+- **Deep uninstall.** Removes the app, CLI binaries, the `agy` shim, dotfiles, caches, `~/Library` leftovers, identity files, keychain items, and Antigravity shell blocks.
+- **Read-only scan.** Lists every residual path with its type and size, plus identity values, shell lines, keychain items, and where `agy` resolves from.
 - **Dry run.** Prints every command it would run and executes none of them.
 - **Scriptable.** Every action has a flag for use in shell scripts and automation.
-- **Safe by default.** Deletes are listed and confirmed first. `~/.zshrc` is backed up before it changes.
+- **Safe by default.** Deletes are listed and confirmed first. Shell files are backed up before they change.
 
 ## Requirements
 
