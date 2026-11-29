@@ -91,18 +91,19 @@ export PATH="$HOME/.local/bin:$PATH"
   IDE        : - NOT FOUND
   Residuals  : 0 (clean)
 
-  ❯ [1] 🚀 Install Everything     (CLI + Intel IDE)
-     [2] ⚡ Install CLI Only       (official install script)
-     [3] 💻 Install IDE Only       (Intel DMG)
-     [4] 🧹 Deep Uninstall All     (IDE + CLI + residuals + ~/.zshrc)
-     [5] 🔍 Scan Residuals         (read-only)
-     [6] ❌ Exit nolo-apps
+   > [1]  Install Everything      CLI + Intel IDE
+      [2]  Install CLI Only        official install script
+      [3]  Install IDE Only        Intel DMG
+      [4]  Reset Machine ID        rotate Antigravity identity
+      [5]  Deep Uninstall All      IDE + CLI + identity + shells
+      [6]  Scan Residuals          read-only
+      [7]  Exit
 ```
 
 | Key | Action |
 | --- | --- |
 | `↑` / `↓` | Move the selection |
-| `1`–`6` | Run that item immediately |
+| `1`–`7` | Run that item immediately |
 | `Enter` | Run the selected item |
 | `d` | Toggle dry-run mode (shown as `[DRY-RUN]` in the header) |
 | `q` | Quit |
@@ -114,7 +115,9 @@ export PATH="$HOME/.local/bin:$PATH"
 | `--install-all` | Install the CLI, then the IDE |
 | `--install-cli` | Install the CLI only |
 | `--install-ide` | Install the IDE only (Intel build) |
-| `--uninstall` | Deep uninstall, with confirmation |
+| `--fresh` | Reset Antigravity identity, then install CLI and IDE |
+| `--reset-machine-id`, `--reset` | Rotate Antigravity identity only (no install) |
+| `--uninstall`, `--purge` | Deep uninstall, with confirmation |
 | `--scan` | Scan for residuals; changes nothing |
 | `--dry-run` | Print commands without running them. Combine with any action. |
 | `-y`, `--yes` | Skip confirmation prompts |
@@ -124,6 +127,12 @@ export PATH="$HOME/.local/bin:$PATH"
 Examples:
 
 ```bash
+# Rotate Antigravity's local identity and sign out
+./nolo-apps --reset-machine-id
+
+# Rotate identity, then reinstall CLI + IDE
+./nolo-apps --fresh -y
+
 # Preview a full removal before doing it
 ./nolo-apps --dry-run --uninstall
 
@@ -133,6 +142,27 @@ Examples:
 # Unattended reinstall
 ./nolo-apps --install-ide -y
 ```
+
+## What `--reset-machine-id` changes
+
+The reset is Antigravity-specific. It does not read or write Cursor's `storage.json`, `state.vscdb`, or `machineId`.
+
+| Item | Action |
+| --- | --- |
+| `~/.gemini/antigravity-cli/installation_id` | Replaced with a new UUID |
+| `~/.gemini/antigravity-cli/jetski_state.pbtxt` | `installation_uuid` rotated; cached `post_onboarding` block removed |
+| `~/.gemini/antigravity-ide/installation_id` | Replaced with a new UUID |
+| `~/.gemini/antigravity-cli/cache/onboarding.json` | Removed so onboarding runs again |
+| `~/.gemini/antigravity-cli/cache/default_project_id.txt` | Removed |
+| `~/.gemini/config/projects/default-cli-project.json` | Removed so a fresh default project is created |
+| `~/.gemini/antigravity-cli/antigravity-oauth-token` | Removed if present |
+| Keychain `gemini` / `antigravity` | Deleted |
+| `~/Library/Application Support/antigravity/credential-user-scope` | Removed |
+| Any Antigravity `.updaterId` | Rotated |
+
+Safe Storage keychain items (`Antigravity Safe Storage`, `Antigravity IDE Safe Storage`) are left intact by reset; Deep Uninstall removes them.
+
+After reset, sign in again with the account you want to use. This rotates local identity only. Quotas and rate limits can also be enforced server-side, by account, or by the content of your prompts and rules, so a local reset is not a guaranteed way around every limit.
 
 ## What gets removed
 
