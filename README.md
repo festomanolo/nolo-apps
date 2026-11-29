@@ -32,7 +32,7 @@ Installing and fully removing a macOS app plus its CLI usually means hunting thr
 
 - macOS (tested on Darwin 25.x)
 - Bash 3.2 or newer (the default macOS shell works)
-- `curl`, `hdiutil`, `xattr`, `sudo`: all present on a stock Mac
+- `curl`, `hdiutil`, `xattr`, `sudo`, `security`: all present on a stock Mac
 
 Nothing to install. Nothing to `pip install` or `brew install`.
 
@@ -72,25 +72,26 @@ export PATH="$HOME/.local/bin:$PATH"
 ### Interactive menu
 
 ```
-  ⚡ NOLO-APPS v2.0.0 — macOS App & Residual Manager
-  ─────────────────────────────────────────────────────────────
+  NOLO-APPS v2.1.0 — macOS App & Residual Manager
+  -------------------------------------------------------------
   Arch       : arm64
-  CLI        : ● INSTALLED /Users/you/.local/bin/agy
-  IDE        : ○ NOT FOUND
+  CLI        : + INSTALLED /Users/you/.local/bin/agy
+  IDE        : - NOT FOUND
   Residuals  : 0 (clean)
 
-  ❯ [1] 🚀 Install Everything     (CLI + Intel IDE)
-     [2] ⚡ Install CLI Only       (official install script)
-     [3] 💻 Install IDE Only       (Intel DMG)
-     [4] 🧹 Deep Uninstall All     (IDE + CLI + residuals + ~/.zshrc)
-     [5] 🔍 Scan Residuals         (read-only)
-     [6] ❌ Exit nolo-apps
+   > [1]  Install Everything      CLI + Intel IDE
+      [2]  Install CLI Only        official install script
+      [3]  Install IDE Only        Intel DMG
+      [4]  Reset Machine ID        rotate Antigravity identity
+      [5]  Deep Uninstall All      IDE + CLI + identity + shells
+      [6]  Scan Residuals          read-only
+      [7]  Exit
 ```
 
 | Key | Action |
 | --- | --- |
 | `↑` / `↓` | Move the selection |
-| `1`–`6` | Run that item immediately |
+| `1`–`7` | Run that item immediately |
 | `Enter` | Run the selected item |
 | `d` | Toggle dry-run mode (shown as `[DRY-RUN]` in the header) |
 | `q` | Quit |
@@ -102,7 +103,9 @@ export PATH="$HOME/.local/bin:$PATH"
 | `--install-all` | Install the CLI, then the IDE |
 | `--install-cli` | Install the CLI only |
 | `--install-ide` | Install the IDE only (Intel build) |
-| `--uninstall` | Deep uninstall, with confirmation |
+| `--fresh` | Reset Antigravity identity, then install CLI and IDE |
+| `--reset-machine-id`, `--reset` | Rotate Antigravity identity only (no install) |
+| `--uninstall`, `--purge` | Deep uninstall, with confirmation |
 | `--scan` | Scan for residuals; changes nothing |
 | `--dry-run` | Print commands without running them. Combine with any action. |
 | `-y`, `--yes` | Skip confirmation prompts |
