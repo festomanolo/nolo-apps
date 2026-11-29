@@ -1032,6 +1032,8 @@ execute_selected() {
         6) echo; ok "Exited nolo-apps."; exit 0 ;;
         *)
             dispatch "${ACTIONS[$1]}"
+            RESIDUAL_COUNT=""
+            keychain_invalidate
             pause_return
             ;;
     esac
@@ -1042,13 +1044,13 @@ menu_loop() {
     while true; do
         hide_cursor
         draw_header
-        printf "  ${DIM}↑/↓ or 1-6 select · Enter run · d toggle dry-run · q quit${RESET}\n\n"
+        printf "  ${DIM}up/down or 1-7 to select  enter to run  d to toggle dry-run  q to quit${RESET}\n\n"
         for i in "${!OPTIONS[@]}"; do
             num=$((i + 1))
             if [ "$i" -eq "$selected" ]; then
-                printf "  ${BG_SELECT}${CYAN} ❯ [%s] ${BOLD}${WHITE}%s ${RESET}\n" "$num" "${OPTIONS[$i]}"
+                printf "  ${BG_SELECT}${CYAN} > [%s]${BOLD}${WHITE}%s ${RESET}\n" "$num" "${OPTIONS[$i]}"
             else
-                printf "     ${GRAY}[%s]${RESET} %s\n" "$num" "${OPTIONS[$i]}"
+                printf "     ${GRAY}[%s]${RESET}%s\n" "$num" "${OPTIONS[$i]}"
             fi
         done
 
@@ -1063,7 +1065,7 @@ menu_loop() {
         fi
 
         case "$key" in
-            [1-6]) execute_selected $(( key - 1 )) ;;
+            [1-7]) execute_selected $(( key - 1 )) ;;
             "")    execute_selected "$selected" ;;
             d|D)   DRY_RUN=$(( 1 - DRY_RUN )) ;;
             q|Q)   show_cursor; echo; ok "Goodbye!"; exit 0 ;;
@@ -1077,16 +1079,18 @@ menu_loop() {
 ACTION=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --dry-run)     DRY_RUN=1 ;;
-        -y|--yes)      ASSUME_YES=1 ;;
-        --install-all) ACTION=all ;;
-        --install-cli) ACTION=cli ;;
-        --install-ide) ACTION=ide ;;
-        --uninstall)   ACTION=uninstall ;;
-        --scan)        ACTION=scan ;;
-        -h|--help)     usage; exit 0 ;;
-        --version)     echo "$VERSION"; exit 0 ;;
-        *)             err "Unknown option: $1"; usage; exit 2 ;;
+        --dry-run)                     DRY_RUN=1 ;;
+        -y|--yes)                      ASSUME_YES=1 ;;
+        --install-all)                 ACTION=all ;;
+        --install-cli)                 ACTION=cli ;;
+        --install-ide)                 ACTION=ide ;;
+        --fresh)                       ACTION=fresh ;;
+        --reset-machine-id|--reset)    ACTION=reset ;;
+        --uninstall|--purge)           ACTION=uninstall ;;
+        --scan)                        ACTION=scan ;;
+        -h|--help)                     usage; exit 0 ;;
+        --version)                     echo "$VERSION"; exit 0 ;;
+        *)                             err "Unknown option: $1"; usage; exit 2 ;;
     esac
     shift
 done
