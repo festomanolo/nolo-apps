@@ -821,28 +821,101 @@ uninstall_all() {
         return 0
     fi
 
-    left=$(found_items | grep -c .)
-    if [ "$left" -eq 0 ] && ! zshrc_hits; then
-        ok "Deep uninstall finished. No Antigravity files or residuals remain."
+    section "Verifying"
+    left=$(found_items)
+    shell_any && left_shell=1
+    keychain_any && left_kc=1
+    lingering_agy=$(command -v agy 2>/dev/null || true)
+    lingering_ant=$(command -v antigravity 2>/dev/null || true)
+    [ -n "$lingering_agy" ] && left_cmd=1
+    [ -n "$lingering_ant" ] && left_cmd=1
+
+    if [ -z "$left" ] && [ "$left_shell" -eq 0 ] && [ "$left_kc" -eq 0 ] && [ "$left_cmd" -eq 0 ]; then
+        ok "Deep uninstall finished. No Antigravity files, keychain items or shell blocks remain."
     else
-        warn "$left residual item(s) could not be removed. Run the scan for details."
+        [ -n "$left" ] && warn "Residual paths remain:"
+        if [ -n "$left" ]; then
+            printf '%s\n' "$left" | while IFS= read -r p; do
+                [ -n "$p" ] && printf "    ${YELLOW}%s${RESET}\n" "$p"
+            done
+        fi
+        [ "$left_shell" -eq 1 ] && warn "Some Antigravity shell blocks remain in your startup files."
+        [ "$left_kc" -eq 1 ] && warn "Some Antigravity keychain items remain."
+        [ -n "$lingering_agy" ] && warn "agy still resolves to $lingering_agy."
+        [ -n "$lingering_ant" ] && warn "antigravity still resolves to $lingering_ant."
         return 1
+    fi
+
+    # Generic ~/.local/bin PATH lines are intentionally kept: other tools use them.
+    local line
+    for f in "${SHELL_FILES[@]}"; do
+        [ -f "$f" ] || continue
+        while IFS= read -r line || [ -n "$line" ]; do
+            if [[ "$line" =~ ^[[:space:]]*export[[:space:]]+PATH=.*\.local/bin ]]; then
+                warn "Kept generic ~/.local/bin PATH line in $f (shared by other tools)."
+                break
+            fi
+        done < "$f"
+    done
+    return 0
+}
+
+# ------------------------------------------------------------------------------
+# Scan
+# ------------------------------------------------------------------------------
+show_identity() {
+    local v line onboard
+    if [ -f "$CLI_DIR/installation_id" ]; then
+        v=$(<"$CLI_DIR/installation_id")
+        printf "  ${YELLOW}%-9s${RESET} CLI installation_id   : %s\n" "IDENTITY" "$v"
+    fi
+    if [ -f "$CLI_DIR/jetski_state.pbtxt" ]; then
+        v=""; onboard=0
+        while IFS= read -r line || [ -n "$line" ]; do
+            if [ -z "$v" ] && [[ "$line" =~ installation_uuid:[[:space:]]*\"([^\"]+)\" ]]; then
+                v="${BASH_REMATCH[1]}"
+            fi
+            [[ "$line" == *post_onboarding* ]] && onboard=1
+        done < "$CLI_DIR/jetski_state.pbtxt"
+        [ -n "$v" ] && printf "  ${YELLOW}%-9s${RESET} CLI installation_uuid : %s\n" "IDENTITY" "$v"
+        [ "$onboard" -eq 1 ] && printf "  ${YELLOW}%-9s${RESET} Onboarding            : completed (cached)\n" "IDENTITY"
+    fi
+    if [ -f "$IDE_DIR/installation_id" ]; then
+        v=$(<"$IDE_DIR/installation_id")
+        printf "  ${YELLOW}%-9s${RESET} IDE installation_id   : %s\n" "IDENTITY" "$v"
+    fi
+    if [ -f "$CLI_DIR/cache/onboarding.json" ]; then
+        printf "  ${YELLOW}%-9s${RESET} Onboarding cache      : %s\n" "IDENTITY" "$CLI_DIR/cache/onboarding.json"
+    fi
+    if [ -f "$CLI_DIR/cache/default_project_id.txt" ]; then
+        v=$(<"$CLI_DIR/cache/default_project_id.txt")
+        printf "  ${YELLOW}%-9s${RESET} Default project       : %s\n" "IDENTITY" "$v"
+    fi
+    if [ -f "$CREDENTIAL_SCOPE" ]; then
+        v=$(<"$CREDENTIAL_SCOPE")
+        printf "  ${YELLOW}%-9s${RESET} Credential user scope : %s\n" "IDENTITY" "$v"
+    fi
+    if [ -f "$CLI_DIR/antigravity-oauth-token" ]; then
+        printf "  ${YELLOW}%-9s${RESET} OAuth token file      : %s\n" "IDENTITY" "$CLI_DIR/antigravity-oauth-token"
     fi
 }
 
 scan_residuals() {
     section "Scanning for Antigravity files and residuals"
-    local found=0 p
-    while IFS= read -r p; do
-        [ -z "$p" ] && continue
-        printf "  ${YELLOW}%-8s${RESET} %s ${DIM}(%s)${RESET}\n" \
-            "$(kind_of "$p")" "$p" "$(du -sh "$p" 2>/dev/null | cut -f1)"
+    collect_found_items
+    collect_item_sizes
+    local found=0 p f entry svc acct i=0
+    for p in "${FOUND_ITEMS[@]}"; do
+        printf "  ${YELLOW}%-9s${RESET} %s ${DIM}(%s)${RESET}\n" \
+            "$(kind_of "$p")" "$p" "${ITEM_SIZES[$i]:--}"
+        i=$((i + 1))
         found=$((found + 1))
-    done < <(found_items)
+    done
 
-    if zshrc_hits; then
-        printf "  ${YELLOW}%-8s${RESET} Antigravity/agy PATH or alias lines in ~/.zshrc\n" "ZSHRC"
-        found=$((found + 1))
+    section "Identity and quota state"
+    show_identity
+    if [ ! -f "$CLI_DIR/installation_id" ] && [ ! -f "$IDE_DIR/installation_id" ] && [ ! -f "$CREDENTIAL_SCOPE" ]; then
+        ok "No Antigravity identity files found."
     fi
 
     if [ "$found" -eq 0 ]; then
