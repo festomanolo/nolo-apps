@@ -628,7 +628,7 @@ install_ide() {
         confirm "Antigravity IDE is already installed. Replace it?" || { warn "Skipped."; return 1; }
     fi
     if [ "$DRY_RUN" -eq 1 ]; then
-        log "${DIM}[dry-run] download DMG → mount → copy '$IDE_APP' to /Applications → strip quarantine → detach${RESET}"
+        log "${DIM}[dry-run] download DMG -> mount -> copy '$IDE_APP' to /Applications -> strip quarantine -> detach${RESET}"
         return 0
     fi
 
@@ -669,21 +669,102 @@ install_ide() {
     if [ "$rc" -eq 0 ]; then ok "Antigravity IDE installed to /Applications."; else err "Copy failed."; return 1; fi
 }
 
-uninstall_all() {
-    section "Deep uninstall: Antigravity IDE, CLI and residuals"
-    local items total i=0 left
-    items=$(found_items)
+# ------------------------------------------------------------------------------
+# Shell cleanup
+# ------------------------------------------------------------------------------
+clean_shell_files() {
+    local f tmp backup
+    for f in "${SHELL_FILES[@]}"; do
+        [ -f "$f" ] || continue
+        shell_needs_clean "$f" || continue
 
-    if [ -z "$items" ] && ! zshrc_hits; then
+        if [ "$DRY_RUN" -eq 1 ]; then
+            printf "  ${DIM}[dry-run] clean %s${RESET}\n" "$f"
+            shell_scan_lines "$f" | while IFS= read -r line; do
+                printf "    ${DIM}%s${RESET}\n" "$line"
+            done
+            continue
+        fi
+
+        backup="$f.nolo-bak"
+        [ -e "$backup" ] && backup="$f.nolo-bak.$(date +%Y%m%d_%H%M%S)"
+        cp "$f" "$backup" || { warn "Could not back up $f."; continue; }
+        tmp=$(mktemp -t nolo-shell) || continue
+        awk '
+            BEGIN { pending = 0 }
+            /^[[:space:]]*# Added by Antigravity( IDE| CLI installer)?[[:space:]]*$/ {
+                pending = 1
+                next
+            }
+            {
+                if (pending) {
+                    if ($0 ~ /^[[:space:]]*$/) next
+                    if ($0 ~ /^[[:space:]]*export[[:space:]]+PATH=.*(\.local\/bin|\.gemini\/bin|antigravity|\/agy)/) {
+                        pending = 0
+                        next
+                    }
+                    pending = 0
+                }
+                if ($0 ~ /^[[:space:]]*alias[[:space:]]+agy=/) next
+                if ($0 ~ /\.gemini\/bin/) next
+                if ($0 ~ /^[[:space:]]*export[[:space:]]+PATH=.*(antigravity|\/agy)/) next
+                print
+            }
+        ' "$f" > "$tmp"
+        if [ $? -eq 0 ]; then
+            cat "$tmp" > "$f"
+            ok "Cleaned $f (backup: $backup)."
+        else
+            warn "Could not clean $f; leaving it unchanged."
+        fi
+        rm -f "$tmp"
+    done
+}
+
+# ------------------------------------------------------------------------------
+# Uninstall
+# ------------------------------------------------------------------------------
+uninstall_all() {
+    section "Deep uninstall: Antigravity IDE, CLI, identity and residuals"
+
+    local items total i=0 left left_shell=0 left_kc=0 left_cmd=0 lingering_agy="" lingering_ant=""
+    local found_count=0 p idx=0 f entry svc acct
+    collect_found_items
+    found_count=${#FOUND_ITEMS[@]}
+    if [ "$found_count" -gt 0 ]; then
+        items=$(printf '%s\n' "${FOUND_ITEMS[@]}")
+    fi
+
+    if [ -z "$items" ] && ! shell_any && ! keychain_any; then
         ok "Nothing to remove."
         return 0
     fi
 
     log "${BOLD}The following will be removed:${RESET}"
-    printf '%s\n' "$items" | while IFS= read -r p; do
-        [ -n "$p" ] && printf "    ${YELLOW}%-8s${RESET} %s\n" "$(kind_of "$p")" "$p"
+    if [ "$found_count" -gt 0 ]; then
+        collect_item_sizes
+        for p in "${FOUND_ITEMS[@]}"; do
+            printf "    ${YELLOW}%-9s${RESET} %s ${DIM}(%s)${RESET}\n" \
+                "$(kind_of "$p")" "$p" "${ITEM_SIZES[$idx]:--}"
+            idx=$((idx + 1))
+        done
+    fi
+    if [ -f "$CLI_DIR/installation_id" ] || [ -f "$IDE_DIR/installation_id" ] || [ -f "$CREDENTIAL_SCOPE" ]; then
+        printf "    ${YELLOW}%-9s${RESET} Antigravity installation IDs, onboarding cache, auth token\n" "IDENTITY"
+    fi
+    for f in "${SHELL_FILES[@]}"; do
+        shell_needs_clean "$f" && printf "    ${YELLOW}%-9s${RESET} %s (Antigravity blocks; backup kept)\n" "SHELL" "$f"
     done
-    zshrc_hits && printf "    ${YELLOW}%-8s${RESET} Antigravity/agy PATH & alias lines in ~/.zshrc (backup kept)\n" "ZSHRC"
+    for entry in "${KC_SERVICES[@]}"; do
+        svc=${entry%%|*}; acct=${entry#*|}
+        if keychain_exists "$svc" "$acct"; then
+            if [ -n "$acct" ]; then
+                printf "    ${YELLOW}%-9s${RESET} %s / %s\n" "KEYCHAIN" "$svc" "$acct"
+            else
+                printf "    ${YELLOW}%-9s${RESET} %s\n" "KEYCHAIN" "$svc"
+            fi
+        fi
+    done
     echo
 
     confirm "Proceed with deep uninstall?" || { warn "Cancelled. Nothing was removed."; return 1; }
