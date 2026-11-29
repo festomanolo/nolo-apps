@@ -446,10 +446,162 @@ stop_antigravity() {
 }
 
 # ------------------------------------------------------------------------------
-# Actions
+# Reset Antigravity machine identity
+# ------------------------------------------------------------------------------
+reset_machine_id() {
+    section "Resetting Antigravity machine identity"
+
+    local found=0
+    [ -d "$CLI_DIR" ] && found=1
+    [ -d "$IDE_DIR" ] && found=1
+    [ -f "$CREDENTIAL_SCOPE" ] && found=1
+    [ -f "$GEMINI_DIR/config/projects/default-cli-project.json" ] && found=1
+    keychain_exists "gemini" "antigravity" && found=1
+
+    if [ "$found" -eq 0 ]; then
+        warn "No Antigravity identity data found. Nothing to reset."
+        return 0
+    fi
+
+    log "${BOLD}This will rotate Antigravity's identity and sign you out:${RESET}"
+    printf "    ${YELLOW}%-9s${RESET} %s\n" "CLI ID"    "$CLI_DIR/installation_id"
+    printf "    ${YELLOW}%-9s${RESET} %s\n" "CLI UUID"  "$CLI_DIR/jetski_state.pbtxt (installation_uuid + onboarding)"
+    printf "    ${YELLOW}%-9s${RESET} %s\n" "IDE ID"    "$IDE_DIR/installation_id"
+    printf "    ${YELLOW}%-9s${RESET} %s\n" "ONBOARD"  "$CLI_DIR/cache/onboarding.json"
+    printf "    ${YELLOW}%-9s${RESET} %s\n" "PROJECT"  "$CLI_DIR/cache/default_project_id.txt"
+    printf "    ${YELLOW}%-9s${RESET} %s\n" "PROJECT"  "$GEMINI_DIR/config/projects/default-cli-project.json"
+    printf "    ${YELLOW}%-9s${RESET} %s\n" "AUTH"     "$CLI_DIR/antigravity-oauth-token (if present)"
+    printf "    ${YELLOW}%-9s${RESET} %s\n" "AUTH"     "keychain: gemini / antigravity"
+    printf "    ${YELLOW}%-9s${RESET} %s\n" "SCOPE"    "$CREDENTIAL_SCOPE"
+    printf "    ${YELLOW}%-9s${RESET} %s\n" "UPDATER"  "any Antigravity .updaterId files"
+    echo
+    log "${DIM}Safe Storage keychain items are left intact here; Deep Uninstall removes them.${RESET}"
+    echo
+
+    confirm "Rotate Antigravity identity now?" || { warn "Cancelled. Nothing was changed."; return 1; }
+
+    stop_antigravity
+
+    local new_cli_id new_cli_uuid new_ide
+    new_cli_id=$(new_uuid)
+    new_cli_uuid=$(new_uuid)
+    new_ide=$(new_uuid)
+
+    section "Rotating CLI identity"
+    if [ -d "$CLI_DIR" ]; then
+        write_text "$CLI_DIR/installation_id" "$new_cli_id"
+        ok "CLI installation_id rotated."
+
+        if [ -f "$CLI_DIR/jetski_state.pbtxt" ]; then
+            if [ "$DRY_RUN" -eq 1 ]; then
+                printf "  ${DIM}[dry-run] rotate installation_uuid and remove post_onboarding in %s${RESET}\n" "$CLI_DIR/jetski_state.pbtxt"
+            else
+                local tmp
+                tmp=$(mktemp -t nolo-jetski) || return 1
+                awk -v uuid="$new_cli_uuid" '
+                    BEGIN { skip = 0; depth = 0; found = 0 }
+                    /^[[:space:]]*post_onboarding:[[:space:]]*\{/ {
+                        line = $0
+                        opens = gsub(/\{/, "{", line)
+                        closes = gsub(/\}/, "}", line)
+                        depth = opens - closes
+                        skip = (depth > 0) ? 1 : 0
+                        next
+                    }
+                    skip {
+                        opens = gsub(/\{/, "{")
+                        closes = gsub(/\}/, "}")
+                        depth += opens - closes
+                        if (depth <= 0) skip = 0
+                        next
+                    }
+                    /installation_uuid:/ {
+                        sub(/installation_uuid:[[:space:]]*"[^"]*"/, "installation_uuid:  \"" uuid "\"")
+                        sub(/installation_uuid:[[:space:]]*[^"[:space:]]+/, "installation_uuid:  \"" uuid "\"")
+                        found = 1
+                        print
+                        next
+                    }
+                    { print }
+                    END {
+                        if (!found) print "installation_uuid:  \"" uuid "\""
+                    }
+                ' "$CLI_DIR/jetski_state.pbtxt" > "$tmp"
+                if [ $? -eq 0 ]; then
+                    cat "$tmp" > "$CLI_DIR/jetski_state.pbtxt"
+                    ok "installation_uuid rotated and cached onboarding cleared."
+                else
+                    warn "Could not rewrite jetski_state.pbtxt; leaving it unchanged."
+                fi
+                rm -f "$tmp"
+            fi
+        else
+            warn "jetski_state.pbtxt not found; skipping installation_uuid."
+        fi
+
+        remove_file "$CLI_DIR/cache/onboarding.json"
+        remove_file "$CLI_DIR/cache/default_project_id.txt"
+        remove_file "$CLI_DIR/antigravity-oauth-token"
+        ok "Onboarding, default project and OAuth token cleared."
+    else
+        warn "CLI data directory not found; skipping CLI files."
+    fi
+
+    section "Rotating IDE identity"
+    if [ -d "$IDE_DIR" ]; then
+        write_text "$IDE_DIR/installation_id" "$new_ide"
+        ok "IDE installation_id rotated."
+    else
+        warn "IDE data directory not found; skipping IDE files."
+    fi
+
+    section "Clearing shared identity bindings"
+    remove_file "$GEMINI_DIR/config/projects/default-cli-project.json"
+    remove_file "$CREDENTIAL_SCOPE"
+    ok "Default project binding and credential-user-scope cleared."
+
+    local updater
+    while IFS= read -r updater; do
+        [ -n "$updater" ] || continue
+        write_text "$updater" "$(new_uuid)"
+        ok "Rotated $(basename "$updater") in $(dirname "$updater")."
+    done < <(find "$CLI_DIR" "$IDE_DIR" "$APP_SUPPORT" -name '.updaterId' -type f 2>/dev/null || true)
+
+    section "Removing Antigravity auth credential"
+    if keychain_exists "gemini" "antigravity"; then
+        if run security delete-generic-password -s "gemini" -a "antigravity"; then
+            ok "Keychain item gemini / antigravity removed."
+        else
+            warn "Could not delete keychain item gemini / antigravity."
+        fi
+    else
+        log "${DIM}No gemini / antigravity keychain item found.${RESET}"
+    fi
+    keychain_invalidate
+
+    if [ "$DRY_RUN" -eq 1 ]; then
+        ok "Dry run complete. No changes made."
+        return 0
+    fi
+
+    echo
+    printf "  ${CYAN}New Antigravity identity:${RESET}\n"
+    if [ -d "$CLI_DIR" ]; then
+        printf "  CLI installation_id   : ${GREEN}%s${RESET}\n" "$new_cli_id"
+        printf "  CLI installation_uuid : ${GREEN}%s${RESET}\n" "$new_cli_uuid"
+    fi
+    if [ -d "$IDE_DIR" ]; then
+        printf "  IDE installation_id   : ${GREEN}%s${RESET}\n" "$new_ide"
+    fi
+    echo
+    log "${DIM}Sign in again with the account you want to use. Server-side quotas can still apply; this only changes local identity.${RESET}"
+    return 0
+}
+
+# ------------------------------------------------------------------------------
+# Install actions
 # ------------------------------------------------------------------------------
 install_cli() {
-    [ "$_RESET_DONE" -eq 0 ] && reset_machine_id && echo
     section "Installing Antigravity CLI"
     if [ "$DRY_RUN" -eq 1 ]; then
         log "${DIM}[dry-run] download $CLI_URL, then run it${RESET}"
@@ -468,12 +620,11 @@ install_cli() {
 }
 
 install_ide() {
-    [ "$_RESET_DONE" -eq 0 ] && reset_machine_id && echo
     section "Installing Antigravity IDE (Intel x64)"
     if [ "$(uname -m)" = "arm64" ]; then
         warn "Intel build on Apple Silicon: runs under Rosetta 2 (softwareupdate --install-rosetta --agree-to-license)."
     fi
-    if ide_path >/dev/null; then
+    if ide_path >/dev/null 2>&1; then
         confirm "Antigravity IDE is already installed. Replace it?" || { warn "Skipped."; return 1; }
     fi
     if [ "$DRY_RUN" -eq 1 ]; then
@@ -518,10 +669,63 @@ install_ide() {
     if [ "$rc" -eq 0 ]; then ok "Antigravity IDE installed to /Applications."; else err "Copy failed."; return 1; fi
 }
 
+# ------------------------------------------------------------------------------
+# Shell cleanup
+# ------------------------------------------------------------------------------
+clean_shell_files() {
+    local f tmp backup
+    for f in "${SHELL_FILES[@]}"; do
+        [ -f "$f" ] || continue
+        shell_needs_clean "$f" || continue
+
+        if [ "$DRY_RUN" -eq 1 ]; then
+            printf "  ${DIM}[dry-run] clean %s${RESET}\n" "$f"
+            shell_scan_lines "$f" | while IFS= read -r line; do
+                printf "    ${DIM}%s${RESET}\n" "$line"
+            done
+            continue
+        fi
+
+        backup="$f.nolo-bak"
+        [ -e "$backup" ] && backup="$f.nolo-bak.$(date +%Y%m%d_%H%M%S)"
+        cp "$f" "$backup" || { warn "Could not back up $f."; continue; }
+        tmp=$(mktemp -t nolo-shell) || continue
+        awk '
+            BEGIN { pending = 0 }
+            /^[[:space:]]*# Added by Antigravity( IDE| CLI installer)?[[:space:]]*$/ {
+                pending = 1
+                next
+            }
+            {
+                if (pending) {
+                    if ($0 ~ /^[[:space:]]*$/) next
+                    if ($0 ~ /^[[:space:]]*export[[:space:]]+PATH=.*(\.local\/bin|\.gemini\/bin|antigravity|\/agy)/) {
+                        pending = 0
+                        next
+                    }
+                    pending = 0
+                }
+                if ($0 ~ /^[[:space:]]*alias[[:space:]]+agy=/) next
+                if ($0 ~ /\.gemini\/bin/) next
+                if ($0 ~ /^[[:space:]]*export[[:space:]]+PATH=.*(antigravity|\/agy)/) next
+                print
+            }
+        ' "$f" > "$tmp"
+        if [ $? -eq 0 ]; then
+            cat "$tmp" > "$f"
+            ok "Cleaned $f (backup: $backup)."
+        else
+            warn "Could not clean $f; leaving it unchanged."
+        fi
+        rm -f "$tmp"
+    done
+}
+
+# ------------------------------------------------------------------------------
+# Uninstall
+# ------------------------------------------------------------------------------
 uninstall_all() {
-    section "Deep uninstall: Antigravity IDE, CLI and residuals"
-    local items total i=0 left
-    items=$(found_items)
+    section "Deep uninstall: Antigravity IDE, CLI, identity and residuals"
 
     if [ -z "$items" ] && ! zshrc_hits; then
         ok "Nothing to remove."
