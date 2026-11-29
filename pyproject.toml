@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nolo-apps"
-version = "2.0.0"
-description = "macOS terminal manager for installing, removing, and auditing Antigravity IDE and CLI."
+version = "2.1.0"
+description = "macOS terminal manager for installing, resetting, removing, and auditing Antigravity IDE and CLI."
 readme = "README.md"
 requires-python = ">=3.8"
 classifiers = [
