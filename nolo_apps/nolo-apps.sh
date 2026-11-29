@@ -976,9 +976,10 @@ scan_residuals() {
 # ------------------------------------------------------------------------------
 dispatch() {
     case "$1" in
-        all)       reset_machine_id; echo; install_cli; echo; install_ide ;;
+        all)       install_cli || return 1; echo; install_ide ;;
         cli)       install_cli ;;
         ide)       install_ide ;;
+        fresh)     reset_machine_id || return 1; echo; install_cli || return 1; echo; install_ide ;;
         reset)     reset_machine_id ;;
         uninstall) uninstall_all ;;
         scan)      scan_residuals ;;
@@ -987,16 +988,19 @@ dispatch() {
 
 usage() {
     cat << EOF
-nolo-apps v$VERSION: Antigravity install / uninstall / residual manager
+nolo-apps v$VERSION: Antigravity install / identity reset / uninstall manager
 
 Usage: nolo-apps [options] [action]
 
 Actions (omit for interactive menu):
-  --install-all         Install CLI and IDE (resets Cursor machine ID first)
-  --install-cli         Install CLI only    (resets Cursor machine ID first)
-  --install-ide         Install IDE only    (resets Cursor machine ID first)
-  --reset-machine-id    Reset Cursor machine ID only (no install)
-  --uninstall           Deep uninstall (IDE, CLI, residuals, ~/.zshrc lines)
+  --install-all         Install CLI and IDE
+  --install-cli         Install CLI only
+  --install-ide         Install IDE only
+  --fresh               Reset Antigravity identity, then install CLI + IDE
+  --reset-machine-id    Rotate Antigravity installation IDs and clear auth
+                        (alias: --reset)
+  --uninstall           Deep uninstall: IDE, CLI, identity, keychain, shells
+                        (alias: --purge)
   --scan                Scan for residuals, no changes
 
 Options:
@@ -1014,8 +1018,8 @@ OPTIONS=(
     "  Install Everything      CLI + Intel IDE"
     "  Install CLI Only        official install script"
     "  Install IDE Only        Intel DMG"
-    "  Reset Cursor Machine ID standalone"
-    "  Deep Uninstall All      IDE + CLI + residuals + ~/.zshrc"
+    "  Reset Machine ID        rotate Antigravity identity"
+    "  Deep Uninstall All      IDE + CLI + identity + shells"
     "  Scan Residuals          read-only"
     "  Exit"
 )
@@ -1028,6 +1032,8 @@ execute_selected() {
         6) echo; ok "Exited nolo-apps."; exit 0 ;;
         *)
             dispatch "${ACTIONS[$1]}"
+            RESIDUAL_COUNT=""
+            keychain_invalidate
             pause_return
             ;;
     esac
@@ -1073,17 +1079,18 @@ menu_loop() {
 ACTION=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --dry-run)           DRY_RUN=1 ;;
-        -y|--yes)            ASSUME_YES=1 ;;
-        --install-all)       ACTION=all ;;
-        --install-cli)       ACTION=cli ;;
-        --install-ide)       ACTION=ide ;;
-        --reset-machine-id)  ACTION=reset ;;
-        --uninstall)         ACTION=uninstall ;;
-        --scan)              ACTION=scan ;;
-        -h|--help)           usage; exit 0 ;;
-        --version)           echo "$VERSION"; exit 0 ;;
-        *)                   err "Unknown option: $1"; usage; exit 2 ;;
+        --dry-run)                     DRY_RUN=1 ;;
+        -y|--yes)                      ASSUME_YES=1 ;;
+        --install-all)                 ACTION=all ;;
+        --install-cli)                 ACTION=cli ;;
+        --install-ide)                 ACTION=ide ;;
+        --fresh)                       ACTION=fresh ;;
+        --reset-machine-id|--reset)    ACTION=reset ;;
+        --uninstall|--purge)           ACTION=uninstall ;;
+        --scan)                        ACTION=scan ;;
+        -h|--help)                     usage; exit 0 ;;
+        --version)                     echo "$VERSION"; exit 0 ;;
+        *)                             err "Unknown option: $1"; usage; exit 2 ;;
     esac
     shift
 done
