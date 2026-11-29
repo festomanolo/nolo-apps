@@ -189,7 +189,7 @@ Before editing a shell file, the script copies it to `<file>.nolo-bak` (or `<fil
 - **Detection** uses `[ -d ]`, `[ -x ]`, `command -v`, `find`, and `security`. Nothing is cached.
 - **Reset** generates fresh UUIDs with `uuidgen`, rewrites the identity files, removes cached onboarding/project/auth state, and deletes the `gemini / antigravity` keychain item.
 - **IDE install** downloads the DMG to a temp directory, mounts it read-only at a temp mount point, copies the app to `/Applications`, clears `com.apple.quarantine` so Gatekeeper does not block launch, then detaches the image.
-- **Uninstall** stops the app by bundle path, removes the list from the scan, and cleans `~/.zshrc`. It re-scans at the end and reports anything left.
+- **Uninstall** stops the app by bundle path, removes the scanned paths, cleans shell startup files, deletes the exact keychain items, and re-scans at the end. It reports anything left.
 
 ## Configuration
 
@@ -200,7 +200,6 @@ Edit the variables at the top of `nolo-apps`:
 | `DMG_URL` | IDE disk image URL (currently Antigravity 2.5.5, `darwin-x64`) |
 | `CLI_URL` | CLI install script URL |
 | `IDE_APP` | Application bundle name |
-| `ZSH_PATTERN` | Regex for `~/.zshrc` lines to remove |
 
 The IDE URL is pinned to a version. If it stops working, update `DMG_URL` to the current release.
 
@@ -208,18 +207,25 @@ The IDE URL is pinned to a version. If it stops working, update `DMG_URL` to the
 
 | Problem | Fix |
 | --- | --- |
+| `agy` still resolves after uninstall | Run `--scan` again. A stale `~/.gitnolo/shims/agy`, another `agy` on `PATH`, or a shell alias is still present. Deep Uninstall removes the known shim and binaries. |
+| Reset did not change usage limits | The local identity is new, but quotas can be server-side, account-based, or prompt/rules-based. Try a different account or wait for the limit window. |
 | `Intel build on Apple Silicon` warning | The IDE runs under Rosetta 2. Install it with `softwareupdate --install-rosetta --agree-to-license`. |
 | `sudo authentication failed` | Run from a real terminal. `sudo` needs a TTY for the password prompt. |
 | `Could not download` | Check the network, then confirm `DMG_URL` or `CLI_URL` is current. |
 | Scan lists something you want to keep | Remove it by hand, or edit the scan lists in the script. The uninstall prompt always shows the list first. |
+| Keychain deletion fails | Unlock the login keychain in Keychain Access, then retry. |
 | Menu looks garbled | Use a terminal with 256-color support (Terminal.app, iTerm2, Ghostty, WezTerm). |
 
 ## Project layout
 
 ```
 nolo-apps/
-├── nolo-apps    # the entire tool (single Bash script)
-└── README.md    # this file
+├── nolo-apps              # canonical single Bash script
+├── nolo_apps/
+│   ├── cli.py             # console entry point
+│   └── nolo-apps.sh       # packaged copy used by `pip install`
+├── pyproject.toml
+└── README.md
 ```
 
 ## Contributing
@@ -227,7 +233,7 @@ nolo-apps/
 Small, focused pull requests are welcome.
 
 1. Fork the repo and create a branch.
-2. Run `bash -n nolo-apps` to check syntax.
+2. Run `bash -n nolo-apps` and `bash -n nolo_apps/nolo-apps.sh` to check syntax.
 3. Test with `./nolo-apps --dry-run ...` before any real run.
 4. Open a pull request that explains what changed and how you tested it.
 
