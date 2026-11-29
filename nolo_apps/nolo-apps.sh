@@ -727,31 +727,57 @@ clean_shell_files() {
 uninstall_all() {
     section "Deep uninstall: Antigravity IDE, CLI, identity and residuals"
 
-    if [ -z "$items" ] && ! zshrc_hits; then
+    local items total i=0 left left_shell=0 left_kc=0 left_cmd=0 lingering_agy="" lingering_ant=""
+    local found_count=0 p idx=0 f entry svc acct
+    collect_found_items
+    found_count=${#FOUND_ITEMS[@]}
+    if [ "$found_count" -gt 0 ]; then
+        items=$(printf '%s\n' "${FOUND_ITEMS[@]}")
+    fi
+
+    if [ -z "$items" ] && ! shell_any && ! keychain_any; then
         ok "Nothing to remove."
         return 0
     fi
 
     log "${BOLD}The following will be removed:${RESET}"
-    printf '%s\n' "$items" | while IFS= read -r p; do
-        [ -n "$p" ] && printf "    ${YELLOW}%-8s${RESET} %s\n" "$(kind_of "$p")" "$p"
+    if [ "$found_count" -gt 0 ]; then
+        collect_item_sizes
+        for p in "${FOUND_ITEMS[@]}"; do
+            printf "    ${YELLOW}%-9s${RESET} %s ${DIM}(%s)${RESET}\n" \
+                "$(kind_of "$p")" "$p" "${ITEM_SIZES[$idx]:--}"
+            idx=$((idx + 1))
+        done
+    fi
+    if [ -f "$CLI_DIR/installation_id" ] || [ -f "$IDE_DIR/installation_id" ] || [ -f "$CREDENTIAL_SCOPE" ]; then
+        printf "    ${YELLOW}%-9s${RESET} Antigravity installation IDs, onboarding cache, auth token\n" "IDENTITY"
+    fi
+    for f in "${SHELL_FILES[@]}"; do
+        shell_needs_clean "$f" && printf "    ${YELLOW}%-9s${RESET} %s (Antigravity blocks; backup kept)\n" "SHELL" "$f"
     done
-    zshrc_hits && printf "    ${YELLOW}%-8s${RESET} Antigravity/agy PATH & alias lines in ~/.zshrc (backup kept)\n" "ZSHRC"
+    for entry in "${KC_SERVICES[@]}"; do
+        svc=${entry%%|*}; acct=${entry#*|}
+        if keychain_exists "$svc" "$acct"; then
+            if [ -n "$acct" ]; then
+                printf "    ${YELLOW}%-9s${RESET} %s / %s\n" "KEYCHAIN" "$svc" "$acct"
+            else
+                printf "    ${YELLOW}%-9s${RESET} %s\n" "KEYCHAIN" "$svc"
+            fi
+        fi
+    done
     echo
 
     confirm "Proceed with deep uninstall?" || { warn "Cancelled. Nothing was removed."; return 1; }
 
-    if [ "$DRY_RUN" -eq 0 ]; then
+    local app_items
+    app_items=$(printf '%s\n' "$items" | grep '^/Applications/' || true)
+    if [ -n "$app_items" ] && [ "$DRY_RUN" -eq 0 ]; then
         sudo -v || { err "sudo authentication failed."; return 1; }
     fi
 
-    section "Stopping processes"
-    run pkill -f "/Applications/Antigravity IDE.app/" 2>/dev/null
-    run pkill -f "/Applications/Antigravity.app/" 2>/dev/null
-    run pkill -x agy 2>/dev/null
-    [ "$DRY_RUN" -eq 0 ] && sleep 0.5
+    stop_antigravity
 
-    total=$(printf '%s\n' "$items" | grep -c .)
+    total=$(printf '%s\n' "$items" | grep -c . || true)
     if [ "$total" -gt 0 ]; then
         section "Removing files"
         while IFS= read -r p; do
